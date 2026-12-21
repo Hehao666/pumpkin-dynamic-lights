@@ -116,7 +116,7 @@ async fn send_update(player: &Player, pos: BlockPos, name: &str, level: Option<u
         Some(l) => vec![("level".to_string(), l.to_string())],
         None => vec![],
     };
-    let Some(state_id) = host::world::resolve_block_state(name.to_string(), props) else {
+    let Some(state_id) = host::world::resolve_block_state(name, &props) else {
         return;
     };
     if let Some(java) = player.as_java() {
