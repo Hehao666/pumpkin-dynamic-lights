@@ -21,7 +21,7 @@ impl Plugin for DynamicLights {
             name: "dynamic_lights".into(),
             version: "0.1.0".into(),
             authors: Vec::new(),
-            description: "Held light sources emit light to the holder only.".into(),
+            description: "Held light sources emit light.".into(),
             dependencies: Vec::new(),
             permissions: Vec::new(),
         }
@@ -108,9 +108,9 @@ impl EventHandler<PlayerMoveEvent> for LightMover {
 
 async fn send_update(player: &Player, pos: BlockPos, block: &str) {
     let _ = (player, pos, block);
-    // 这里需要接入真实的发包接口：
+    // 这里接真实发包：
     // player.as_java() -> java.send_packet(...)
-    // 具体枚举变体由编译报错告诉你
+    // 具体包类型由编译报错告诉你
 }
 
 register_plugin!(DynamicLights);
