@@ -110,17 +110,24 @@ async fn send_update(player: &Player, pos: BlockPos, name: &str, level: Option<u
         None => vec![],
     };
     let Some(state_id) = host::world::resolve_block_state(name, &props) else {
+        host::logging::log(host::logging::Level::Warn, format!("resolve failed: {}", name));
         return;
     };
-    if let Some(java) = player.as_java() {
-        let packet = java_packets::ClientboundPacket::CBlockUpdate(
-            java_packets::CBlockUpdate {
-                location: (pos.x, pos.y, pos.z),
-                state_id: i32::from(state_id),
-            }
-        );
-        java.send_packet(packet);
-    }
+    let java = match player.as_java() {
+        Some(j) => j,
+        None => {
+            host::logging::log(host::logging::Level::Warn, "as_java returned None".into());
+            return;
+        }
+    };
+    let packet = java_packets::ClientboundPacket::CBlockUpdate(
+        java_packets::CBlockUpdate {
+            location: (pos.x, pos.y, pos.z),
+            state_id: i32::from(state_id),
+        }
+    );
+    java.send_packet(packet);
+    host::logging::log(host::logging::Level::Info, format!("sent light at {:?}", (pos.x, pos.y, pos.z)));
 }
 
 register_plugin!(DynamicLights);
