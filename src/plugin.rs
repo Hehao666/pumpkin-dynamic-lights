@@ -102,11 +102,18 @@ async fn sync_light(player: &Player) {
     let level = best_light(player).await;
 
     if let Some(old) = map.remove(&key) {
-        send_update(player, old, "minecraft:air", None).await;
+        send_multi_update(player, old, 0).await;
     }
 
     let Some(level) = level else { return };
-    send_update(player, body, "minecraft:light", Some(level)).await;
+    let state_id = match host::world::resolve_block_state(
+        "minecraft:light",
+        &[("level".to_string(), level.min(15).to_string())],
+    ) {
+        Some(id) => i32::from(id),
+        None => return,
+    };
+    send_multi_update(player, body, state_id).await;
     map.insert(key, body);
 }
 
@@ -146,68 +153,21 @@ impl EventHandler<PlayerItemHeldEvent> for LightMover {
     }
 }
 
-async fn send_update(player: &Player, pos: BlockPos, name: &str, level: Option<u8>) {
-    let props = match level {
-        Some(l) => vec![("level".to_string(), l.to_string())],
-        None => vec![],
-    };
-    let Some(state_id) = host::world::resolve_block_state(name, &props) else {
-        return;
-    };
+async fn send_multi_update(player: &Player, pos: BlockPos, state_id: i32) {
     let Some(java) = player.as_java() else { return; };
 
-    // 1. 方块更新，只对该玩家
-    let packet = java_packets::ClientboundPacket::CBlockUpdate(
-        java_packets::CBlockUpdate {
-            location: (pos.x, pos.y, pos.z),
-            state_id: i32::from(state_id),
+    let packet = java_packets::ClientboundPacket::CMultiBlockUpdate(
+        java_packets::CMultiBlockUpdate {
+            chunk_section: (
+                f64::from(pos.x >> 4),
+                f64::from(pos.y >> 4),
+                f64::from(pos.z >> 4),
+            ),
+            suppress_light_updates: false,
+            updates: vec![((pos.x, pos.y, pos.z), state_id)],
         }
     );
     java.send_packet(packet);
-
-    // 2. 最简光照更新：只把光源所在 section 的方块光数组对应字节设成 0xFF
-    let section_y = (pos.y >> 4) as i32;
-    let chunk_x = pos.x >> 4;
-    let chunk_z = pos.z >> 4;
-
-    // 一个 section 有 4096 个方块，每个字节存两个方块的光照，共 2048 字节
-    let mut block_light = vec![0u8; 2048];
-    if name == "minecraft:light" {
-        // 局部坐标 (0..15)
-        let lx = (pos.x & 15) as usize;
-        let ly = (pos.y & 15) as usize;
-        let lz = (pos.z & 15) as usize;
-        // 索引：y * 256 + z * 16 + x
-        let idx = ly * 256 + lz * 16 + lx;
-        let byte_idx = idx / 2;
-        if idx % 2 == 0 {
-            block_light[byte_idx] = 0x0F | (block_light[byte_idx] & 0xF0);
-        } else {
-            block_light[byte_idx] = 0xF0 | (block_light[byte_idx] & 0x0F);
-        }
-    }
-
-    // 构造 light-data
-    let light_data = java_packets::LightData {
-        trust_edges: false,
-        sky_light_mask: vec![0i64; 1],
-        block_light_mask: vec![1i64],
-        empty_sky_light_mask: vec![0i64; 1],
-        empty_block_light_mask: vec![0i64; 1],
-        sky_light_arrays: vec![vec![0u8; 2048]],
-        block_light_arrays: vec![block_light],
-    };
-
-    let light_packet = java_packets::ClientboundPacket::CLightUpdate(
-        java_packets::CLightUpdate {
-            chunk_x,
-            chunk_z,
-            light_data,
-        }
-    );
-    java.send_packet(light_packet);
-
-    let _ = section_y;
 }
 
 register_plugin!(DynamicLights);
