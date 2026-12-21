@@ -8,9 +8,9 @@ use pumpkin_plugin_api::{
     common::BlockPos,
     events::{PlayerItemHeldEvent, PlayerMoveEvent},
     host,
+    java_packets,
     register_plugin,
     uuid::Uuid,
-    world::BlockFlags,
 };
 
 struct DynamicLights;
@@ -53,7 +53,7 @@ fn pos_key(id: Uuid) -> (u64, u64) {
 }
 
 impl EventHandler<PlayerMoveEvent> for LightMover {
-    async fn handle(&self, server: Server, event: EventRef<'_, PlayerMoveEvent>) {
+    async fn handle(&self, _: Server, event: EventRef<'_, PlayerMoveEvent>) {
         let Ok(event) = event.get() else { return };
         let player = event.player;
         let to = event.to_position;
@@ -75,17 +75,16 @@ impl EventHandler<PlayerMoveEvent> for LightMover {
                 return;
             }
             let old = *old;
-            remove_light(&server, &player, old).await;
+            send_update(&player, old, "minecraft:air", None).await;
         }
 
-        if let Some(target) = place_light(&server, &player, body).await {
-            map.insert(key, target);
-        }
+        send_update(&player, body, "minecraft:light", Some(15)).await;
+        map.insert(key, body);
     }
 }
 
 impl EventHandler<PlayerItemHeldEvent> for LightMover {
-    async fn handle(&self, server: Server, event: EventRef<'_, PlayerItemHeldEvent>) {
+    async fn handle(&self, _: Server, event: EventRef<'_, PlayerItemHeldEvent>) {
         let Ok(event) = event.get() else { return };
         let player = event.player;
         let pos = player.get_position();
@@ -101,52 +100,37 @@ impl EventHandler<PlayerItemHeldEvent> for LightMover {
         };
         let map = guard.get_or_insert_with(HashMap::new);
         if let Some(old) = map.remove(&key) {
-            remove_light(&server, &player, old).await;
+            send_update(&player, old, "minecraft:air", None).await;
         }
-        if let Some(target) = place_light(&server, &player, body).await {
-            map.insert(key, target);
-        }
+        send_update(&player, body, "minecraft:light", Some(15)).await;
+        map.insert(key, body);
     }
 }
 
-async fn place_light(server: &Server, player: &Player, body: BlockPos) -> Option<BlockPos> {
-    let world = server.get_world_by_name(&player.get_world().get_id())?;
-    let candidates = [
-        body,
-        BlockPos { x: body.x, y: body.y + 1, z: body.z },
-        BlockPos { x: body.x, y: body.y - 1, z: body.z },
-    ];
-    let mut target = None;
-    for p in candidates {
-        if world.get_block_state(p).is_air {
-            target = Some(p);
-            break;
+async fn send_update(player: &Player, pos: BlockPos, name: &str, level: Option<u8>) {
+    let props = match level {
+        Some(l) => vec![("level".to_string(), l.to_string())],
+        None => vec![],
+    };
+    let Some(state_id) = host::world::resolve_block_state(name, &props) else {
+        host::logging::log(
+            host::logging::Level::Warn,
+            &format!("resolve failed: {} {:?}", name, props),
+        );
+        return;
+    };
+    host::logging::log(
+        host::logging::Level::Info,
+        &format!("state_id for {} = {}", name, state_id),
+    );
+    let Some(java) = player.as_java() else { return; };
+    let packet = java_packets::ClientboundPacket::CBlockUpdate(
+        java_packets::CBlockUpdate {
+            location: (pos.x, pos.y, pos.z),
+            state_id: i32::from(state_id),
         }
-    }
-    let target = target?;
-    let state_id = host::world::resolve_block_state(
-        "minecraft:light",
-        &[("level".to_string(), "15".to_string())],
-    )?;
-    let flags = BlockFlags::NOTIFY_NEIGHBORS | BlockFlags::NOTIFY_LISTENERS;
-    let _ = world.set_block_state(target, state_id, flags).await;
-    Some(target)
-}
-
-async fn remove_light(server: &Server, player: &Player, pos: BlockPos) {
-    let Some(world) = server.get_world_by_name(&player.get_world().get_id()) else {
-        return;
-    };
-    let current = world.get_block_state(pos);
-    let name = current.block_name.strip_prefix("minecraft:").unwrap_or(&current.block_name);
-    if name != "light" {
-        return;
-    }
-    let Some(state_id) = host::world::resolve_block_state("minecraft:air", &[]) else {
-        return;
-    };
-    let flags = BlockFlags::NOTIFY_NEIGHBORS | BlockFlags::NOTIFY_LISTENERS;
-    let _ = world.set_block_state(pos, state_id, flags).await;
+    );
+    java.send_packet(packet);
 }
 
 register_plugin!(DynamicLights);
