@@ -62,11 +62,11 @@ fn light_level(item_id: &str) -> Option<u8> {
 }
 
 async fn best_light(player: &Player) -> Option<u8> {
-    let a = match player.get_item_in_hand(Hand::MainHand) {
+    let a = match player.get_item_in_hand(Hand::Right) {
         Some(s) => light_level(&s.get_registry_key().await),
         None => None,
     };
-    let b = match player.get_item_in_hand(Hand::OffHand) {
+    let b = match player.get_item_in_hand(Hand::Left) {
         Some(s) => light_level(&s.get_registry_key().await),
         None => None,
     };
