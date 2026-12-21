@@ -1,0 +1,16 @@
+name: Build Dynamic Lights
+on: [push, workflow_dispatch]
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-wasip3
+      - run: cargo build --release --target wasm32-wasip3
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dynamic-lights-wasm
+          path: target/wasm32-wasip3/release/*.wasm
