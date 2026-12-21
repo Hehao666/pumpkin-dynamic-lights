@@ -7,6 +7,8 @@ use pumpkin_plugin_api::{
     Context, EventHandler, EventPriority, EventRef, Player, Plugin, PluginMetadata, Result, Server,
     common::BlockPos,
     events::PlayerMoveEvent,
+    host,
+    java_packets,
     register_plugin,
     uuid::Uuid,
 };
@@ -99,20 +101,33 @@ impl EventHandler<PlayerMoveEvent> for LightMover {
         let map = guard.get_or_insert_with(HashMap::new);
 
         if let Some(old) = map.remove(&key) {
-            send_update(&player, old, "minecraft:air").await;
+            send_update(&player, old, "minecraft:air", None).await;
         }
 
         if let Some(level) = best_light(&player).await {
-            let block = format!("minecraft:light[level={}]", level.min(15));
-            send_update(&player, new_pos, &block).await;
+            send_update(&player, new_pos, "minecraft:light", Some(level.min(15))).await;
             map.insert(key, new_pos);
         }
     }
 }
 
-async fn send_update(player: &Player, pos: BlockPos, block: &str) {
-    let _ = (player, pos, block);
-    // 这里还需要接入真实发包接口，编译过了再补
+async fn send_update(player: &Player, pos: BlockPos, name: &str, level: Option<u8>) {
+    let props = match level {
+        Some(l) => vec![("level".to_string(), l.to_string())],
+        None => vec![],
+    };
+    let Some(state_id) = host::world::resolve_block_state(name.to_string(), props) else {
+        return;
+    };
+    if let Some(java) = player.as_java() {
+        let packet = java_packets::ClientboundPacket::CBlockUpdate(
+            java_packets::CBlockUpdate {
+                location: (pos.x, pos.y, pos.z),
+                state_id: i32::from(state_id),
+            }
+        );
+        java.send_packet(packet);
+    }
 }
 
 register_plugin!(DynamicLights);
