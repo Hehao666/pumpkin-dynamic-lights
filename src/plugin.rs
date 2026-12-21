@@ -5,10 +5,9 @@ use std::{
 
 use pumpkin_plugin_api::{
     Context, EventHandler, EventPriority, EventRef, Player, Plugin, PluginMetadata, Result, Server,
-    common::BlockPos,
+    common::{BlockPos, Hand},
     events::{PlayerItemHeldEvent, PlayerMoveEvent},
     host,
-    java_packets,
     register_plugin,
     uuid::Uuid,
 };
@@ -63,15 +62,11 @@ fn light_level(item_id: &str) -> Option<u8> {
 }
 
 async fn best_light(player: &Player) -> Option<u8> {
-    let inv = player.get_inventory();
-    let main = inv.get_main_hand();
-    let off = inv.get_off_hand();
-
-    let a = match main {
+    let a = match player.get_item_in_hand(Hand::MainHand) {
         Some(s) => light_level(&s.get_registry_key().await),
         None => None,
     };
-    let b = match off {
+    let b = match player.get_item_in_hand(Hand::OffHand) {
         Some(s) => light_level(&s.get_registry_key().await),
         None => None,
     };
@@ -99,22 +94,21 @@ async fn sync_light(player: &Player) {
     };
     let map = guard.get_or_insert_with(HashMap::new);
 
-    let level = best_light(player).await;
-
     if let Some(old) = map.remove(&key) {
-        send_multi_update(player, old, 0).await;
+        player.reset_block_change(old);
     }
 
-    let Some(level) = level else { return };
-    let state_id = match host::world::resolve_block_state(
+    let Some(level) = best_light(player).await else {
+        return;
+    };
+
+    if let Some(state_id) = host::world::resolve_block_state(
         "minecraft:light",
         &[("level".to_string(), level.min(15).to_string())],
     ) {
-        Some(id) => i32::from(id),
-        None => return,
-    };
-    send_multi_update(player, body, state_id).await;
-    map.insert(key, body);
+        player.send_block_change(body, state_id);
+        map.insert(key, body);
+    }
 }
 
 impl EventHandler<PlayerMoveEvent> for LightMover {
@@ -151,23 +145,6 @@ impl EventHandler<PlayerItemHeldEvent> for LightMover {
         let Ok(event) = event.get() else { return };
         sync_light(&event.player).await;
     }
-}
-
-async fn send_multi_update(player: &Player, pos: BlockPos, state_id: i32) {
-    let Some(java) = player.as_java() else { return; };
-
-    let packet = java_packets::ClientboundPacket::CMultiBlockUpdate(
-        java_packets::CMultiBlockUpdate {
-            chunk_section: (
-                f64::from(pos.x >> 4),
-                f64::from(pos.y >> 4),
-                f64::from(pos.z >> 4),
-            ),
-            suppress_light_updates: false,
-            updates: vec![((pos.x, pos.y, pos.z), state_id)],
-        }
-    );
-    java.send_packet(packet);
 }
 
 register_plugin!(DynamicLights);
