@@ -6,7 +6,7 @@ use std::{
 use pumpkin_plugin_api::{
     Context, EventHandler, EventPriority, EventRef, Player, Plugin, PluginMetadata, Result, Server,
     common::BlockPos,
-    events::{PlayerMoveEvent, PlayerItemHeldEvent},
+    events::{PlayerItemHeldEvent, PlayerMoveEvent},
     host,
     java_packets,
     register_plugin,
@@ -110,15 +110,18 @@ async fn send_update(player: &Player, pos: BlockPos, name: &str, level: Option<u
         None => vec![],
     };
     let Some(state_id) = host::world::resolve_block_state(name, &props) else {
-        host::logging::log(host::logging::Level::Warn, format!("resolve failed: {}", name));
+        host::logging::log(
+            host::logging::Level::Warn,
+            &format!("resolve failed: {}", name),
+        );
         return;
     };
-    let java = match player.as_java() {
-        Some(j) => j,
-        None => {
-            host::logging::log(host::logging::Level::Warn, "as_java returned None".into());
-            return;
-        }
+    let Some(java) = player.as_java() else {
+        host::logging::log(
+            host::logging::Level::Warn,
+            "as_java returned None",
+        );
+        return;
     };
     let packet = java_packets::ClientboundPacket::CBlockUpdate(
         java_packets::CBlockUpdate {
@@ -127,7 +130,10 @@ async fn send_update(player: &Player, pos: BlockPos, name: &str, level: Option<u
         }
     );
     java.send_packet(packet);
-    host::logging::log(host::logging::Level::Info, format!("sent light at {:?}", (pos.x, pos.y, pos.z)));
+    host::logging::log(
+        host::logging::Level::Info,
+        &format!("sent light at {:?}", (pos.x, pos.y, pos.z)),
+    );
 }
 
 register_plugin!(DynamicLights);
