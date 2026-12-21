@@ -68,7 +68,7 @@ impl EventHandler<PlayerMoveEvent> for LightMover {
         let map = guard.get_or_insert_with(HashMap::new);
 
         if let Some(old) = map.get(&key) {
-            if *old == new_pos {
+            if old.x == new_pos.x && old.y == new_pos.y && old.z == new_pos.z {
                 return;
             }
             let old = *old;
