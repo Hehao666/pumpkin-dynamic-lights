@@ -7,10 +7,9 @@ use pumpkin_plugin_api::{
     Context, EventHandler, EventPriority, EventRef, Player, Plugin, PluginMetadata, Result, Server,
     common::BlockPos,
     events::{PlayerItemHeldEvent, PlayerMoveEvent},
-    host,
-    java_packets,
     register_plugin,
     uuid::Uuid,
+    world::BlockFlags,
 };
 
 struct DynamicLights;
@@ -53,11 +52,11 @@ fn pos_key(id: Uuid) -> (u64, u64) {
 }
 
 impl EventHandler<PlayerMoveEvent> for LightMover {
-    async fn handle(&self, _: Server, event: EventRef<'_, PlayerMoveEvent>) {
+    async fn handle(&self, server: Server, event: EventRef<'_, PlayerMoveEvent>) {
         let Ok(event) = event.get() else { return };
         let player = event.player;
         let to = event.to_position;
-        let tb = (to.0.floor() as i32, to.1.floor() as i32, to.2.floor() as i32);
+        let tb = (to.0.floor() as i32, to.1.floor() as i32 - 1, to.2.floor() as i32);
         let new_pos = BlockPos { x: tb.0, y: tb.1, z: tb.2 };
 
         let key = pos_key(player.get_id());
@@ -72,22 +71,22 @@ impl EventHandler<PlayerMoveEvent> for LightMover {
                 return;
             }
             let old = *old;
-            send_update(&player, old, "minecraft:air", None).await;
+            set_light(&server, &player, old, false).await;
         }
 
-        send_update(&player, new_pos, "minecraft:light", Some(15)).await;
+        set_light(&server, &player, new_pos, true).await;
         map.insert(key, new_pos);
     }
 }
 
 impl EventHandler<PlayerItemHeldEvent> for LightMover {
-    async fn handle(&self, _: Server, event: EventRef<'_, PlayerItemHeldEvent>) {
+    async fn handle(&self, server: Server, event: EventRef<'_, PlayerItemHeldEvent>) {
         let Ok(event) = event.get() else { return };
         let player = event.player;
         let pos = player.get_position();
         let new_pos = BlockPos {
             x: pos.0.floor() as i32,
-            y: pos.1.floor() as i32,
+            y: pos.1.floor() as i32 - 1,
             z: pos.2.floor() as i32,
         };
         let key = pos_key(player.get_id());
@@ -97,31 +96,30 @@ impl EventHandler<PlayerItemHeldEvent> for LightMover {
         };
         let map = guard.get_or_insert_with(HashMap::new);
         if let Some(old) = map.remove(&key) {
-            send_update(&player, old, "minecraft:air", None).await;
+            set_light(&server, &player, old, false).await;
         }
-        send_update(&player, new_pos, "minecraft:light", Some(15)).await;
+        set_light(&server, &player, new_pos, true).await;
         map.insert(key, new_pos);
     }
 }
 
-async fn send_update(player: &Player, pos: BlockPos, name: &str, level: Option<u8>) {
-    let _ = (name, level);
-    let Some(state_id) = host::world::resolve_block_state("minecraft:glowstone", &[]) else {
-        host::logging::log(host::logging::Level::Warn, "resolve glowstone failed");
+async fn set_light(server: &Server, player: &Player, pos: BlockPos, on: bool) {
+    let Some(world) = server.get_world_by_name(&player.get_world().get_id()) else {
         return;
     };
-    let Some(java) = player.as_java() else { return; };
-    let packet = java_packets::ClientboundPacket::CBlockUpdate(
-        java_packets::CBlockUpdate {
-            location: (pos.x, pos.y, pos.z),
-            state_id: i32::from(state_id),
+    let flags = BlockFlags::NOTIFY_NEIGHBORS | BlockFlags::NOTIFY_LISTENERS;
+    if on {
+        if let Some(state_id) = pumpkin_plugin_api::host::world::resolve_block_state(
+            "minecraft:light",
+            &[("level".to_string(), "15".to_string())],
+        ) {
+            let _ = world.set_block_state(pos, state_id, flags).await;
         }
-    );
-    java.send_packet(packet);
-    host::logging::log(
-        host::logging::Level::Info,
-        &format!("glowstone at {:?}", (pos.x, pos.y, pos.z)),
-    );
+    } else {
+        if let Some(state_id) = pumpkin_plugin_api::host::world::resolve_block_state("minecraft:air", &[]) {
+            let _ = world.set_block_state(pos, state_id, flags).await;
+        }
+    }
 }
 
 register_plugin!(DynamicLights);
