@@ -105,24 +105,12 @@ impl EventHandler<PlayerItemHeldEvent> for LightMover {
 }
 
 async fn send_update(player: &Player, pos: BlockPos, name: &str, level: Option<u8>) {
-    let props = match level {
-        Some(l) => vec![("level".to_string(), l.to_string())],
-        None => vec![],
-    };
-    let Some(state_id) = host::world::resolve_block_state(name, &props) else {
-        host::logging::log(
-            host::logging::Level::Warn,
-            &format!("resolve failed: {}", name),
-        );
+    let _ = (name, level);
+    let Some(state_id) = host::world::resolve_block_state("minecraft:glowstone", &[]) else {
+        host::logging::log(host::logging::Level::Warn, "resolve glowstone failed");
         return;
     };
-    let Some(java) = player.as_java() else {
-        host::logging::log(
-            host::logging::Level::Warn,
-            "as_java returned None",
-        );
-        return;
-    };
+    let Some(java) = player.as_java() else { return; };
     let packet = java_packets::ClientboundPacket::CBlockUpdate(
         java_packets::CBlockUpdate {
             location: (pos.x, pos.y, pos.z),
@@ -132,7 +120,7 @@ async fn send_update(player: &Player, pos: BlockPos, name: &str, level: Option<u
     java.send_packet(packet);
     host::logging::log(
         host::logging::Level::Info,
-        &format!("sent light at {:?}", (pos.x, pos.y, pos.z)),
+        &format!("glowstone at {:?}", (pos.x, pos.y, pos.z)),
     );
 }
 
