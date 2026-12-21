@@ -5,7 +5,7 @@ use std::{
 
 use pumpkin_plugin_api::{
     Context, EventHandler, EventPriority, EventRef, Player, Plugin, PluginMetadata, Result, Server,
-    common::{BlockPos, Hand},
+    common::BlockPos,
     events::PlayerMoveEvent,
     register_plugin,
     uuid::Uuid,
@@ -39,7 +39,7 @@ impl Plugin for DynamicLights {
 
 struct LightMover;
 
-static LIGHT_POS: Mutex<Option<HashMap<Uuid, BlockPos>>> = Mutex::new(None);
+static LIGHT_POS: Mutex<Option<HashMap<(u64, u64), BlockPos>>> = Mutex::new(None);
 
 fn light_level(item_id: &str) -> Option<u8> {
     let name = item_id.strip_prefix("minecraft:").unwrap_or(item_id);
@@ -74,6 +74,10 @@ async fn best_light(player: &Player) -> Option<u8> {
     }
 }
 
+fn pos_key(id: Uuid) -> (u64, u64) {
+    (id.high, id.low)
+}
+
 impl EventHandler<PlayerMoveEvent> for LightMover {
     async fn handle(&self, _: Server, event: EventRef<'_, PlayerMoveEvent>) {
         let Ok(event) = event.get() else { return };
@@ -81,11 +85,11 @@ impl EventHandler<PlayerMoveEvent> for LightMover {
         let from = event.from_position;
         let to = event.to_position;
 
-        let fb = (from.x.floor() as i32, from.y.floor() as i32, from.z.floor() as i32);
-        let tb = (to.x.floor() as i32, to.y.floor() as i32, to.z.floor() as i32);
+        let fb = (from.0.floor() as i32, from.1.floor() as i32, from.2.floor() as i32);
+        let tb = (to.0.floor() as i32, to.1.floor() as i32, to.2.floor() as i32);
         if fb == tb { return; }
 
-        let id = player.get_id();
+        let key = pos_key(player.get_id());
         let new_pos = BlockPos { x: tb.0, y: tb.1, z: tb.2 };
 
         let mut guard = match LIGHT_POS.lock() {
@@ -94,23 +98,21 @@ impl EventHandler<PlayerMoveEvent> for LightMover {
         };
         let map = guard.get_or_insert_with(HashMap::new);
 
-        if let Some(old) = map.remove(&id) {
+        if let Some(old) = map.remove(&key) {
             send_update(&player, old, "minecraft:air").await;
         }
 
         if let Some(level) = best_light(&player).await {
             let block = format!("minecraft:light[level={}]", level.min(15));
             send_update(&player, new_pos, &block).await;
-            map.insert(id, new_pos);
+            map.insert(key, new_pos);
         }
     }
 }
 
 async fn send_update(player: &Player, pos: BlockPos, block: &str) {
     let _ = (player, pos, block);
-    // 这里接真实发包：
-    // player.as_java() -> java.send_packet(...)
-    // 具体包类型由编译报错告诉你
+    // 这里还需要接入真实发包接口，编译过了再补
 }
 
 register_plugin!(DynamicLights);
