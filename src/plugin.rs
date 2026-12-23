@@ -79,6 +79,21 @@ async fn best_light(player: &Player) -> Option<u8> {
     }
 }
 
+async fn find_light_pos(player: &Player, body: BlockPos) -> Option<BlockPos> {
+    let world = player.get_world();
+    for dy in 0..=2 {
+        let candidate = BlockPos {
+            x: body.x,
+            y: body.y + dy,
+            z: body.z,
+        };
+        if world.get_block_state(candidate).is_air {
+            return Some(candidate);
+        }
+    }
+    None
+}
+
 async fn sync_light(player: &Player) {
     let pos = player.get_position();
     let body = BlockPos {
@@ -102,12 +117,16 @@ async fn sync_light(player: &Player) {
         return;
     };
 
+    let Some(target) = find_light_pos(player, body).await else {
+        return;
+    };
+
     if let Some(state_id) = host::world::resolve_block_state(
         "minecraft:light",
         &[("level".to_string(), level.min(15).to_string())],
     ) {
-        player.send_block_change(body, state_id);
-        map.insert(key, body);
+        player.send_block_change(target, state_id);
+        map.insert(key, target);
     }
 }
 
@@ -129,7 +148,9 @@ impl EventHandler<PlayerMoveEvent> for LightMover {
                 Err(_) => return,
             };
             match guard.as_ref().and_then(|m| m.get(&key)) {
-                Some(old) => old.x != new_body.x || old.y != new_body.y || old.z != new_body.z,
+                Some(old) => {
+                    old.x != new_body.x || old.y != new_body.y || old.z != new_body.z
+                }
                 None => true,
             }
         };
